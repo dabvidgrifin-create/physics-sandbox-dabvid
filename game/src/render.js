@@ -44,6 +44,15 @@ function star(ctx, x, y, r, points, rot) {
   ctx.closePath();
 }
 
+/** Bolt colour for a joint's live load (0..1 of its force cap): gold while
+ *  a joint only carries its own timber, amber under a rolling ball or a
+ *  cart, red when a hit or a heavy load strains it. */
+function boltColorFor(load) {
+  if (load >= 0.5) return { color: '#e5534b', radius: 6.5, ring: true };
+  if (load >= 0.2) return { color: '#ff8c00', radius: 5, ring: false };
+  return { color: '#ffb703', radius: 3.5, ring: false };
+}
+
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
   const hit = { toolbar: [], hud: [], cards: [], winButtons: [] };
@@ -120,6 +129,14 @@ export function createRenderer(canvas) {
         ctx.strokeStyle = 'rgba(120,70,20,0.6)'; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.moveTo(-w / 2 + 8, -2); ctx.lineTo(w / 2 - 8, -2); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(-w / 2 + 8, 3); ctx.lineTo(w / 2 - 8, 3); ctx.stroke();
+        // Timber, not a flat bar: sunlit top edge, short diagonal grain
+        // ticks, dark nail heads at the ends.
+        ctx.strokeStyle = 'rgba(255,228,170,0.55)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(-w / 2 + 6, -h / 2 + 1); ctx.lineTo(w / 2 - 6, -h / 2 + 1); ctx.stroke();
+        ctx.strokeStyle = 'rgba(120,70,20,0.45)';
+        for (const gx of [-w / 4, 0, w / 4]) {
+          ctx.beginPath(); ctx.moveTo(gx - 9, -1); ctx.lineTo(gx + 9, 2); ctx.stroke();
+        }
         ctx.fillStyle = 'rgba(0,0,0,0.25)';
         ctx.beginPath(); ctx.arc(-w / 2 + 8, 0, 2.5, 0, Math.PI * 2); ctx.fill();
         ctx.beginPath(); ctx.arc(w / 2 - 8, 0, 2.5, 0, Math.PI * 2); ctx.fill();
@@ -272,7 +289,7 @@ export function createRenderer(canvas) {
       { id: 'run', label: world.state.mode === 'run' ? '⏸ Pause' : '▶ Run', w: 92 },
       { id: 'reset', label: '↺ Reset', w: 84 },
       { id: 'levels', label: '▦ Levels', w: 88 },
-      { id: 'mute', label: '♪', w: 40 },
+      { id: 'mute', label: 'Sound', w: 64 },
     ];
     let x = FIELD.width - 14;
     for (const b of buttons) {
@@ -418,8 +435,10 @@ export function createRenderer(canvas) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(scale, 0, 0, scale, offX, offY);
-    const shx = world.state.shake ? (Math.random() - 0.5) * world.state.shake : 0;
-    const shy = world.state.shake ? (Math.random() - 0.5) * world.state.shake : 0;
+    // Deterministic from the frame time (not Math.random), so a screenshot
+    // scene re-shoots byte-identical: the shake still jitters every frame.
+    const shx = world.state.shake ? Math.sin(time * 47.3) * world.state.shake * 0.5 : 0;
+    const shy = world.state.shake ? Math.cos(time * 39.7) * world.state.shake * 0.5 : 0;
     ctx.save();
     ctx.translate(shx, shy);
     // Sky.
@@ -449,11 +468,70 @@ export function createRenderer(canvas) {
       ctx.quadraticCurveTo(bx + 3 * bs, by - 6 * bs, bx + 9 * bs, by);
       ctx.stroke();
     }
+    // A hot-air balloon and a kite, so the sky holds big shapes too.
+    // Positions are fixed and the bob comes only from the frame time,
+    // so a screenshot re-shoots byte-identical.
+    const bobY = Math.sin(time * 0.7) * 6, bobX = Math.sin(time * 0.4) * 4;
+    const balX = 640 + bobX, balY = 150 + bobY;
+    ctx.fillStyle = '#e5534b';
+    ctx.beginPath(); ctx.ellipse(balX, balY, 46, 54, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff3d6';
+    ctx.beginPath(); ctx.ellipse(balX, balY, 20, 54, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#2ec4b6';
+    ctx.beginPath(); ctx.ellipse(balX, balY, 7, 54, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#5a4632'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(balX - 26, balY + 44); ctx.lineTo(balX - 9, balY + 66); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(balX + 26, balY + 44); ctx.lineTo(balX + 9, balY + 66); ctx.stroke();
+    ctx.fillStyle = '#8a6b46';
+    ctx.fillRect(balX - 10, balY + 66, 20, 14);
+    // Kite with a tail, swaying gently.
+    const kiteX = 980 + Math.sin(time * 1.1) * 5, kiteY = 150 + Math.cos(time * 0.9) * 5;
+    ctx.fillStyle = '#2ec4b6';
+    ctx.beginPath(); ctx.moveTo(kiteX, kiteY - 22); ctx.lineTo(kiteX + 16, kiteY); ctx.lineTo(kiteX, kiteY + 22); ctx.lineTo(kiteX - 16, kiteY); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffb703';
+    ctx.beginPath(); ctx.moveTo(kiteX, kiteY - 22); ctx.lineTo(kiteX + 16, kiteY); ctx.lineTo(kiteX, kiteY); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(32,36,46,0.6)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(kiteX, kiteY + 22);
+    ctx.quadraticCurveTo(kiteX - 8, kiteY + 52, kiteX + 2, kiteY + 78); ctx.stroke();
+    ctx.fillStyle = '#e5534b';
+    for (const [tx, ty] of [[kiteX - 4, kiteY + 44], [kiteX + 1, kiteY + 62], [kiteX - 1, kiteY + 78]]) {
+      ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
+    }
     // Hills.
     ctx.fillStyle = PALETTE.hillFar;
     ctx.beginPath(); ctx.moveTo(0, 640); ctx.quadraticCurveTo(320, 480, 640, 620); ctx.quadraticCurveTo(960, 500, 1280, 620); ctx.lineTo(1280, 720); ctx.lineTo(0, 720); ctx.closePath(); ctx.fill();
     ctx.fillStyle = PALETTE.hillNear;
     ctx.beginPath(); ctx.moveTo(0, 640); ctx.quadraticCurveTo(420, 560, 800, 630); ctx.quadraticCurveTo(1080, 580, 1280, 640); ctx.lineTo(1280, 720); ctx.lineTo(0, 720); ctx.closePath(); ctx.fill();
+
+    // The pit of Bridge the Gap: a dark chasm between the cliffs, drawn
+    // after the hills so it cuts through them — otherwise the hills hide
+    // the gap and the bridge looks like it lies on flat ground.
+    if (world.state.level.id === 'bridge-gap') {
+      // The rim rises well above the toolbar (to y≈590) so the chasm
+      // reads as a dark band ~55 px tall in the build shot instead of a
+      // thin slit hidden behind the toolbar and the hills.
+      const pit = ctx.createLinearGradient(0, 585, 0, 720);
+      pit.addColorStop(0, '#2e1c0e');
+      pit.addColorStop(0.5, '#1c1108');
+      pit.addColorStop(1, '#0d0703');
+      ctx.fillStyle = pit;
+      ctx.beginPath();
+      ctx.moveTo(520, 640);
+      ctx.lineTo(545, 596); ctx.lineTo(570, 610); ctx.lineTo(600, 592);
+      ctx.lineTo(640, 608); ctx.lineTo(680, 594); ctx.lineTo(710, 610);
+      ctx.lineTo(740, 596); ctx.lineTo(760, 640);
+      ctx.lineTo(760, 720); ctx.lineTo(520, 720);
+      ctx.closePath(); ctx.fill();
+      // Rocky teeth on the cliff edges and a few stones far below.
+      ctx.fillStyle = '#5a4632';
+      for (const [tx, ty, s] of [[528, 636, 10], [752, 634, 9], [560, 626, 7], [720, 628, 7]]) {
+        ctx.beginPath(); ctx.moveTo(tx - s, ty); ctx.lineTo(tx, ty + s * 1.6); ctx.lineTo(tx + s, ty); ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.25)';
+      for (const [sx, sy] of [[590, 690], [660, 700], [625, 712]]) {
+        ctx.beginPath(); ctx.arc(sx, sy, 3, 0, Math.PI * 2); ctx.fill();
+      }
+    }
 
     // Build-mode grid.
     if (world.state.mode === 'build' && screen === SCREEN_PLAY) {
@@ -464,18 +542,31 @@ export function createRenderer(canvas) {
 
     drawGoal(world.state.level.goal, time, world);
 
-    // Joints: ropes as sagging lines, welds as bolt dots.
+    // Joints: ropes as sagging lines, welds as bolt dots coloured by live
+    // load — gold relaxed, amber loaded, red straining (ring when heavily
+    // loaded): stress you can see. Display only, physics is untouched.
     for (const j of world.joints) {
       const pa = jointAnchor(j, 'a'), pb = jointAnchor(j, 'b');
+      const load = j.load ?? 0;
       if (j.type === 'rope') {
-        ctx.strokeStyle = '#d8c49a'; ctx.lineWidth = 3;
+        ctx.strokeStyle = load >= 0.5 ? '#e08a7a' : load >= 0.2 ? '#e0b96a' : '#d8c49a';
+        ctx.lineWidth = 3;
         ctx.beginPath(); ctx.moveTo(pa.x, pa.y);
         const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2 + 14;
         ctx.quadraticCurveTo(mx, my, pb.x, pb.y); ctx.stroke();
       } else {
-        ctx.fillStyle = '#ffb703';
-        ctx.beginPath(); ctx.arc(pa.x, pa.y, 4, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(pb.x, pb.y, 4, 0, Math.PI * 2); ctx.fill();
+        // Bolt dots coloured by live load — stress you can see (gold
+        // relaxed, amber loaded, red straining, ring when heavily
+        // loaded). Display only, physics is untouched.
+        const { color, radius, ring } = boltColorFor(j.load ?? 0);
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.arc(pa.x, pa.y, radius, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(pb.x, pb.y, radius, 0, Math.PI * 2); ctx.fill();
+        if (ring) {
+          ctx.strokeStyle = 'rgba(229,83,75,0.8)'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(pa.x, pa.y, 8, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(pb.x, pb.y, 8, 0, Math.PI * 2); ctx.stroke();
+        }
       }
     }
 
